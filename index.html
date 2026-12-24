@@ -324,13 +324,13 @@ function build() {
     if (fl > 0) { fl = Math.max(0, fl - dt * 3.4); const v = w.stages.valley; v.k.userData.flash.emissiveIntensity = fl * 3; v.fl.intensity = fl * 1.6; }
     R.render(w.scene, cam);
   }
-  let last = 0, slow = 0, n = 0; function frame(ms) { requestAnimationFrame(frame); const dt = (ms - last) / 1000; last = ms; if (document.hidden || dt > .5) return; if (n++ > 20) { slow = slow * .95 + dt * .05; if (slow > .03 && ratio > 1 && n > 70) { ratio = Math.max(1, ratio - .35); n = 0; slow = 0; size(); } } tick(Math.min(dt, .05)); }
+  let last = 0, slow = 0, n = 0; function frame(ms) { requestAnimationFrame(frame); const dt = (ms - last) / 1000; last = ms; if (document.hidden) return; if (dt < .5 && n++ > 8) { slow = slow * .9 + dt * .1; if (slow > .042 && ratio > 1 && n > 30) { ratio = Math.max(1, ratio - .35); n = 0; slow = 0; size(); } } tick(Math.max(0, Math.min(dt, .25))); }
   /* look around */
   let dn = null; const cv = $('scene'); cv.addEventListener('pointerdown', e => { dn = { x: e.clientX, y: e.clientY, far: 0, ty, tp, ts: tspin }; try { cv.setPointerCapture(e.pointerId); } catch (_) { } });
   cv.addEventListener('pointermove', e => { if (!dn) return; const dx = e.clientX - dn.x, dy = e.clientY - dn.y; dn.far = Math.max(dn.far, Math.hypot(dx, dy)); if (mode === 'end') { tspin = dn.ts + dx * .009; return; } const m = Math.min(F.W, F.H); ty = Math.max(-.5, Math.min(.5, dn.ty + dx / m * .8)); tp = Math.max(-.16, Math.min(.2, dn.tp + dy / m * .6)); });
   const up = e => { if (dn && dn.far < 8 && mode === 'end' && rev > .9) { fl = 1; sound.shutter(); } dn = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', () => dn = null);
   function photo() { tick(0); const c = document.createElement('canvas'), W = F.tall ? 640 : 960, H = 960 * 640 / W, s = cv.width / F.W; c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(cv, F.x * s, F.y * s, F.w * s, F.h * s, 0, 0, W, H); return film(x, W, H); }
-  return { show, size, lens, photo, frame, run(s, h = 30) { for (let i = 0; i < s * h; i++) tick(1 / h); }, w, cam, R, set yaw(v) { ty = v; }, set spin(v) { tspin = spin = v; }, flash() { fl = 1; }, D };
+  return { get rev() { return rev; }, show, size, lens, photo, frame, run(s, h = 30) { for (let i = 0; i < s * h; i++) tick(1 / h); }, w, cam, R, set yaw(v) { ty = v; }, set spin(v) { tspin = spin = v; }, flash() { fl = 1; }, D };
 }
 /* what cheap film does to a picture: lifted blacks, warm lights, cool shadows, grain, soft corners */
 function film(x, W, H) { const im = x.getImageData(0, 0, W, H), d = im.data; for (let i = 0, y = 0; y < H; y++) for (let q = 0; q < W; q++, i += 4) { const u = q / W - .5, v = y / H - .5, vg = 1 - Math.min(.42, (u * u + v * v) * .78), g = (Math.random() + Math.random() + Math.random() - 1.5) * 15; let r = d[i] / 255 * vg, a = d[i + 1] / 255 * vg, b = d[i + 2] / 255 * vg; const l = r * .3 + a * .59 + b * .11, c = z => { z = l + (z - l) * .94; return z * z * (3 - 2 * z) * .35 + z * .65; }; d[i] = 16 + c(r) * 240 + l * 9 + g; d[i + 1] = 19 + c(a) * 229 + l * 5 + g; d[i + 2] = 29 + c(b) * 205 + g; } x.putImageData(im, 0, 0);
@@ -339,6 +339,7 @@ function film(x, W, H) { const im = x.getImageData(0, 0, W, H), d = im.data; for
 /* ---------- story ---------- */
 const later = (f, ms) => window.__shot ? f() : setTimeout(f, ms);
 function hint(s) { $('hint').textContent = s; }
+const when = (r, f, n = 0) => calm || !w3 || window.__shot || w3.rev >= r || n > 90 ? f() : setTimeout(() => when(r, f, n + 1), 100);
 function cut(f) { const c = $('scene'); if (!w3) return f(); c.style.transition = 'opacity .45s'; c.style.opacity = 0; later(() => { f(); c.style.transition = 'opacity .9s'; c.style.opacity = 1; }, 460); }
 function lookAt(i) { idx = i; mode = 'look'; busy = false; say(null); cut(() => { body.classList.add('look'); $('shut').disabled = false; hint(['Stlač spúšť', '', ''][i]); if (w3) w3.show(SHOTS[i].stage); else flatView(i); }); }
 function flatView(i) { const v = $('vf'); v.style.background = 'url(bez3d/' + SHOTS[i].stage + (F.tall ? '-vyska' : '-sirka') + '.jpg) center/cover'; }
@@ -347,7 +348,7 @@ function shoot() { if (busy || mode !== 'look') return; busy = true; $('shut').d
 function next() { if (busy) return; busy = true;
   if (mode === 'intro') return lookAt(0);
   if (mode === 'print') { $('print').className = 'off'; if (idx < 2) return lookAt(idx + 1); mode = 'note'; body.classList.remove('look'); $('vf').style.background = ''; hint(''); return cut(() => { if (w3) w3.show('hut'); say('note'); later(() => busy = false, 700); }); }
-  if (mode === 'note') { mode = 'end'; say(null); return cut(() => { if (w3) w3.show('valley', { rail: true }); sound.chord(4); const film = $('film'); film.innerHTML = ['foto/lanovka', 'foto/svah'].map(s => s + (F.tall ? '-vyska' : '-sirka') + '.jpg').concat(photos).map(s => '<div style="background-image:url(' + s + ')"></div>').join('') + Array.from({ length: 19 }, (_, i) => '<div>' + (i + 6) + '</div>').join(''); later(() => { say('end'); }, calm || !w3 ? 0 : 3300); later(() => body.classList.add('end'), calm || !w3 ? 0 : 4700); busy = false; }); }
+  if (mode === 'note') { mode = 'end'; say(null); return cut(() => { if (w3) w3.show('valley', { rail: true }); sound.chord(4); const film = $('film'); film.innerHTML = ['foto/lanovka', 'foto/svah'].map(s => s + (F.tall ? '-vyska' : '-sirka') + '.jpg').concat(photos).map(s => '<div style="background-image:url(' + s + ')"></div>').join('') + Array.from({ length: 19 }, (_, i) => '<div>' + (i + 6) + '</div>').join(''); when(.64, () => say('end')); when(.9, () => body.classList.add('end')); busy = false; }); }
   busy = false; }
 $('shut').onclick = e => { e.stopPropagation(); mode === 'print' ? next() : shoot(); }; $('print').onclick = next; $('foot').onclick = () => { if (mode === 'print') next(); };
 addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && e.target === body) { if (mode === 'look') shoot(); else next(); } });
